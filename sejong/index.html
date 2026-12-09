@@ -5291,6 +5291,13 @@
       }, 5000);
     }
 
+    /** 뉴스 목록 창에서 기사 열기: http(s) 주소만 새 창으로 연다(javascript: 등 차단). */
+    function openNewsListItem_(idx) {
+      const item = (LATEST_NEWS_LIST || [])[idx];
+      const url = item && String(item.url || '');
+      if (url && /^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener');
+    }
+
     function openCurrentNewsUrl() {
       if (!LATEST_NEWS_LIST || LATEST_NEWS_LIST.length === 0) return;
       const curNews = LATEST_NEWS_LIST[CURRENT_NEWS_INDEX];
@@ -5498,17 +5505,18 @@
       } else {
         // 글자 크기: Tailwind text-sm/text-base/text-xl 등급을 써서 가/가(1·2·3단계) 규칙을 그대로 탄다
         // (제목 20→23→26px, 요약 16→18.5→21px, 날짜·출처 14→16→18px)
-        body.innerHTML = LATEST_NEWS_LIST.map(item => `
+        // [보안 2026-12-09 외1-N1] 외부 뉴스 피드 값은 글자로만 표시하고, 주소는 http(s)일 때만 연다(onclick에 주소를 직접 넣지 않음).
+        body.innerHTML = LATEST_NEWS_LIST.map((item, idx) => `
           <div class="py-3 flex flex-col gap-1.5 hover:bg-slate-50 rounded-none p-3 transition-colors cursor-pointer"
-               onclick="window.open('${item.url}', '_blank')">
+               onclick="openNewsListItem_(${idx})">
             <div class="flex items-center gap-2 text-sm">
-              <span class="font-bold text-secondary font-mono">${item.displayDate || '최신'}</span>
+              <span class="font-bold text-secondary font-mono">${escapeHtml(item.displayDate || '최신')}</span>
               <span class="text-slate-300">·</span>
               <span class="text-slate-400 text-sm">Google 알리미</span>
               <span class="material-symbols-outlined text-base text-slate-400 ml-auto">open_in_new</span>
             </div>
-            <h4 class="font-bold text-xl text-slate-900 leading-snug line-clamp-2">${item.title}</h4>
-            ${item.content ? `<p class="text-base text-slate-500 line-clamp-3 mt-0.5">${item.content}</p>` : ''}
+            <h4 class="font-bold text-xl text-slate-900 leading-snug line-clamp-2">${escapeHtml(item.title)}</h4>
+            ${item.content ? `<p class="text-base text-slate-500 line-clamp-3 mt-0.5">${escapeHtml(item.content)}</p>` : ''}
           </div>
         `).join('');
       }
