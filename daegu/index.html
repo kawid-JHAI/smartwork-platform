@@ -3575,30 +3575,6 @@
   </div>
 
   <script>
-    // DEMO(임시 입구): 로그인 없이 토큰으로 입장한 경우, 모든 서버 호출을 regionDemoCall 한 문으로 통과시킨다
-    window.__DEMO_TOKEN__ = "";
-    (function () {
-      var tok = window.__DEMO_TOKEN__;
-      if (!tok || !window.google || !google.script || !google.script.run) return;
-      var orig = google.script.run, region = "대구";
-      function mk(h) {
-        return new Proxy({}, { get: function (_, k) {
-          if (k === 'withSuccessHandler') return function (f) { return mk({ s: f, f: h.f, u: h.u, hu: h.hu }); };
-          if (k === 'withFailureHandler') return function (f) { return mk({ s: h.s, f: f, u: h.u, hu: h.hu }); };
-          if (k === 'withUserObject') return function (u) { return mk({ s: h.s, f: h.f, u: u, hu: true }); };
-          return function () {
-            var r = orig;
-            if (h.s) r = r.withSuccessHandler(h.s);
-            if (h.f) r = r.withFailureHandler(h.f);
-            if (h.hu) r = r.withUserObject(h.u);
-            r.regionDemoCall(tok, region, String(k), Array.prototype.slice.call(arguments));
-          };
-        } });
-      }
-      try { google.script.run = mk({}); } catch (e) { console.error('demo shim 실패', e); }
-    })();
-  </script>
-  <script>
     const CURRENT_REGION = "대구";
     // Code.gs에서 ScriptApp.getService().getUrl()로 주입한 현재 배포의 정확한 베이스 URL
     // (light4u.kr 도메인, 배포 ID 등을 자동 반영하여 항상 정확한 주소를 가리킴)
@@ -5743,15 +5719,16 @@
             <p class="font-bold text-slate-800 mb-1">1. 수집하는 개인정보 항목</p>
             <p>· 회원계정 가입 시: 이메일(아이디), 비밀번호(암호화 저장), 소속시설명, 직급, 성명, 연락처<br>
               · 교육 신청 시: 소속시설명, 신청자명, 직위, 연락처, 이메일<br>
-              · 활동사진·공지사항 등록 시(운영진): 등록자 성명</p>
+              · 활동사진·공지사항 등록 시(운영진): 등록자 성명<br>
+              · 알림(푸시) 수신을 켠 경우: 알림 발송을 위한 기기 식별 정보(알림 토큰), 받을 알림 종류 설정, 로그인 아이디, 등록·변경 일시</p>
           </div>
           <div>
             <p class="font-bold text-slate-800 mb-1">2. 개인정보의 수집 및 이용 목적</p>
-            <p>회원 식별 및 인증, 교육 신청·이수 확인 및 이수확인증 발급, 협회 소식 전달, 서비스 운영 및 개선을 위해 이용합니다.</p>
+            <p>회원 식별 및 인증, 교육 신청·이수 확인 및 이수확인증 발급, 협회 소식 전달(알림 수신을 켠 경우 Google Firebase 클라우드 메시징을 통한 알림 발송 포함), 서비스 운영 및 개선을 위해 이용합니다.</p>
           </div>
           <div>
             <p class="font-bold text-slate-800 mb-1">3. 보유 및 이용 기간</p>
-            <p>회원 탈퇴 후 3년이 경과한 때까지 보관하며, 기간이 지나면 지체 없이 파기합니다. 관계 법령에 따라 별도 보존이 필요한 경우 해당 기간 동안 보존합니다.</p>
+            <p>회원 탈퇴 후 3년이 경과한 때까지 보관하며, 기간이 지나면 지체 없이 파기합니다. 관계 법령에 따라 별도 보존이 필요한 경우 해당 기간 동안 보존합니다. 알림(푸시) 정보는 알림 받기를 끄거나 기기에서 알림이 해지되면 삭제합니다.</p>
           </div>
           <div>
             <p class="font-bold text-slate-800 mb-1">4. 개인정보의 제3자 제공</p>
@@ -5769,7 +5746,7 @@
             <p class="font-bold text-slate-800 mb-1">7. 개인정보 보호 문의처</p>
             <p>${escapeHtml(assocName)} 사무국${phone ? '<br>TEL: ' + escapeHtml(phone) : ''}${email ? ' | 이메일: ' + escapeHtml(email) : ''}</p>
           </div>
-          <p class="text-slate-400">본 방침은 관련 법령 및 협회 내부 방침에 따라 변경될 수 있습니다.</p>
+          <p class="text-slate-400">본 방침은 관련 법령 및 협회 내부 방침에 따라 변경될 수 있습니다.<br>시행일: 2026년 12월 9일</p>
         </div>`;
     }
 
@@ -10950,6 +10927,23 @@
       return b + 'B';
     }
     function resourceDownloadUrl_(fileId) { return 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fileId); }
+    /** 보안 4단계(외1-X6): 지부 자료는 링크 공유 없이 서버에서 회원 확인 후 받아 온다. view=true면 새 창에서 열어 본다 */
+    function resourceFetch_(resId, view) {
+      const win = view ? window.open('', '_blank') : null; // 팝업 차단을 피하려고 누른 순간 창부터 연다
+      showToast('파일을 받아 오는 중입니다...');
+      google.script.run
+        .withSuccessHandler(res => {
+          if (!res || !res.success) { if (win) win.close(); showToast((res && res.error) || '파일을 받지 못했습니다.'); return; }
+          const bin = atob(res.data); const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          const url = URL.createObjectURL(new Blob([arr], { type: res.mime || 'application/octet-stream' }));
+          if (win) { win.location.href = url; }
+          else { const a = document.createElement('a'); a.href = url; a.download = res.name || 'download'; document.body.appendChild(a); a.click(); a.remove(); }
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        })
+        .withFailureHandler(() => { if (win) win.close(); showToast('파일을 받지 못했습니다. 잠시 후 다시 시도해 주세요.'); })
+        .downloadResource(CURRENT_REGION, resourceToken_(), resId);
+    }
     function resourceViewUrl_(fileId) { return 'https://drive.google.com/file/d/' + encodeURIComponent(fileId) + '/view'; }
 
     function openResourceDrawer() {
@@ -11094,8 +11088,8 @@
           '<div class="text-[10.5px] text-slate-400">' + pvEsc_(x.facility || '') + (x.owner ? ' · ' + pvEsc_(x.owner) : '') + ' · ' + pvEsc_((x.at || '').slice(0, 10)) + '</div>' +
           '</div></div>' +
           '<div class="flex gap-2">' +
-          '<a href="' + resourceDownloadUrl_(x.fileId) + '" target="_blank" rel="noopener" class="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center justify-center gap-1 transition-colors"><span class="material-symbols-outlined text-[16px]">download</span>내려받기</a>' +
-          '<a href="' + resourceViewUrl_(x.fileId) + '" target="_blank" rel="noopener" title="새 창에서 열어보기" class="px-3 py-2 border border-slate-300 text-slate-600 hover:bg-slate-50 flex items-center justify-center transition-colors"><span class="material-symbols-outlined text-[16px]">open_in_new</span></a>' +
+          '<button type="button" onclick="resourceFetch_(\'' + pvEsc_(x.id) + '\', false)" class="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center justify-center gap-1 transition-colors"><span class="material-symbols-outlined text-[16px]">download</span>내려받기</button>' +
+          '<button type="button" onclick="resourceFetch_(\'' + pvEsc_(x.id) + '\', true)" title="새 창에서 열어보기" class="px-3 py-2 border border-slate-300 text-slate-600 hover:bg-slate-50 flex items-center justify-center transition-colors"><span class="material-symbols-outlined text-[16px]">open_in_new</span></button>' +
           (canDelete ? '<button type="button" onclick="deleteResourceConfirm(\'' + pvEsc_(x.id) + '\')" title="삭제" class="px-3 py-2 border border-red-300 text-status-danger hover:bg-red-50 flex items-center justify-center transition-colors"><span class="material-symbols-outlined text-[16px]">delete</span></button>' : '') +
           '</div></div>';
       }).join('');
