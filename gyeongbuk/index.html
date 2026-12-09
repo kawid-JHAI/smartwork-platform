@@ -3575,6 +3575,30 @@
   </div>
 
   <script>
+    // DEMO(임시 입구): 로그인 없이 토큰으로 입장한 경우, 모든 서버 호출을 regionDemoCall 한 문으로 통과시킨다
+    window.__DEMO_TOKEN__ = "";
+    (function () {
+      var tok = window.__DEMO_TOKEN__;
+      if (!tok || !window.google || !google.script || !google.script.run) return;
+      var orig = google.script.run, region = "경북";
+      function mk(h) {
+        return new Proxy({}, { get: function (_, k) {
+          if (k === 'withSuccessHandler') return function (f) { return mk({ s: f, f: h.f, u: h.u, hu: h.hu }); };
+          if (k === 'withFailureHandler') return function (f) { return mk({ s: h.s, f: f, u: h.u, hu: h.hu }); };
+          if (k === 'withUserObject') return function (u) { return mk({ s: h.s, f: h.f, u: u, hu: true }); };
+          return function () {
+            var r = orig;
+            if (h.s) r = r.withSuccessHandler(h.s);
+            if (h.f) r = r.withFailureHandler(h.f);
+            if (h.hu) r = r.withUserObject(h.u);
+            r.regionDemoCall(tok, region, String(k), Array.prototype.slice.call(arguments));
+          };
+        } });
+      }
+      try { google.script.run = mk({}); } catch (e) { console.error('demo shim 실패', e); }
+    })();
+  </script>
+  <script>
     const CURRENT_REGION = "경북";
     // Code.gs에서 ScriptApp.getService().getUrl()로 주입한 현재 배포의 정확한 베이스 URL
     // (light4u.kr 도메인, 배포 ID 등을 자동 반영하여 항상 정확한 주소를 가리킴)
@@ -5683,7 +5707,9 @@
       return String(str == null ? '' : str)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     // ========================================================
@@ -9822,13 +9848,14 @@
         return;
       }
 
+      // [보안 2026-12-09] 회원이 보낸 값은 모두 글자로만 표시(꺾쇠·따옴표가 코드로 해석되지 않게). 이미 저장된 쪽지에도 적용된다.
       container.innerHTML = SUGGESTION_LIST.map(item => `
         <div class="bg-white border border-slate-200 rounded-none p-4 space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold text-slate-800 truncate">${item.facilityName || '기관 미상'} · ${item.authorName || '작성자'}</span>
-            <span class="text-[11px] text-slate-400 shrink-0">${item.date || ''}</span>
+            <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(item.facilityName || '기관 미상')} · ${escapeHtml(item.authorName || '작성자')}</span>
+            <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(item.date || '')}</span>
           </div>
-          <div class="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">${item.content}</div>
+          <div class="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">${escapeHtml(item.content)}</div>
         </div>
       `).join('');
     }
